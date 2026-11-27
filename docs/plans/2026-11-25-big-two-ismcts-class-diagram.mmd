@@ -1,0 +1,183 @@
+classDiagram
+    %% =========================================================
+    %% 規則層：牌型辨識與比較。整個遊戲的正確性都壓在這一塊，
+    %% 也是 AI 搜尋每秒要呼叫上萬次的熱點。
+    %% =========================================================
+    class ComboType {
+        <<new>>
+        +SINGLE
+        +PAIR
+        +TRIPLE
+        +STRAIGHT
+        +FLUSH
+        +FULL_HOUSE
+        +FOUR_OF_A_KIND
+        +STRAIGHT_FLUSH
+    }
+    note for ComboType "鐵支是五張（四同點＋任一張墊牌），用四張的點數比大小。沒有三帶二或其他變體牌型。FOUR_OF_A_KIND 與 STRAIGHT_FLUSH 是炸彈型。"
+
+    class Combo {
+        <<new>>
+        +type: ComboType
+        +cards: Card[]
+        +key: int
+        +isBomb: bool
+        +beats(table: Optional[Combo]) bool
+    }
+
+    class Rules {
+        <<new>>
+        +recognize(cards: Card[]) Optional[Combo]
+        +legalMoves(hand: Bitmask, table: Optional[Combo]) Combo[]
+        +openingMoves(hand: Bitmask) Combo[]
+        +cardOrdinal(rank: int, suit: int) int
+    }
+    note for Rules "同型才比：順子只輸給更大的順子，葫蘆只輸給更大的葫蘆，跨牌型壓不了。鐵支與同花順是炸彈，任何檯面都能丟（含單張與對子）；炸彈互比時同花順勝過鐵支。順子固定 10 種順型（2026-11-27 修訂，取代原本的「不可跨 A/2」；2026-11-27 又移除同花，同花色且不符合順型表時直接不合法，不再降級成同花）：A-2-3-4-5 最小、依序 3-4-5-6-7 到 10-J-Q-K-A、2-3-4-5-6 最大；J-Q-K-A-2、Q-K-A-2-3、K-A-2-3-4 皆不合法。繞圈順型無法用「排序後點數連續」判定，所以改用明確的順型表 STRAIGHT_PATTERNS，classify 與全部走步產生共用這一份，同花順 = 順子 && 同花，不另設第二套順子判定。同順型之間比「第一張」的花色（A-2-3-4-5 比 A、2-3-4-5-6 比 2、3-4-5-6-7 比 3），key = 順型索引 乘 4 加 第一張花色，範圍 0-39 嚴格遞增，順子與同花順共用同一個公式。點數序 3 起 2 最大；花色序 梅花 方塊 愛心 黑桃（梅花最小）。首局持梅花3者先出，且第一手必須含梅花3。"
+
+    %% =========================================================
+    %% 狀態層：GameState 是可逆的（搜尋要原地改），
+    %% InfoSet 是「AI 准許看到什麼」的唯一定義。
+    %% =========================================================
+    class GameState {
+        <<new>>
+        +hands: Bitmask[4]
+        +table: Optional[Combo]
+        +tableOwner: int
+        +turn: int
+        +consecutivePasses: int
+        +play(move: Optional[Combo]) Undo
+        +rollback(u: Undo) void
+        +observe(seat: int) InfoSet
+        +isTerminal() bool
+        +remaining() int[4]
+    }
+    note for GameState "手牌存成 52-bit bitmask，出牌即位元消去，走步枚舉做位元運算 — 這是讓 ISMCTS 在瀏覽器裡跑得動的前提。play 與 rollback 成對實作，搜尋期間原地改狀態、不複製物件。pass 不鎖人：pass 過的玩家輪回來仍可出牌，檯面要被連續三家 pass 才收走。"
+
+    class InfoSet {
+        <<new>>
+        +seat: int
+        +myHand: Bitmask
+        +handSizes: int[4]
+        +playedBySeat: Bitmask[4]
+        +passHistory: PassRecord[]
+        +table: Optional[Combo]
+        +key() string
+    }
+
+    %% =========================================================
+    %% AI 層：ISMCTS（資訊集蒙地卡羅樹搜尋）
+    %%   + 約束取樣的信念模型
+    %%   + 啟發式 playout
+    %%   + 手牌拆解估值
+    %% 這四件是互補的：少任何一件棋力都會明顯掉。
+    %% =========================================================
+    class Player {
+        <<new>>
+        +decide(obs: InfoSet) Optional[Combo]
+    }
+
+    class ISMCTSAgent {
+        <<new>>
+        -BeliefSampler sampler
+        -RolloutPolicy rollout
+        -int timeBudgetMs
+        -int iterationCap
+        -float explorationC
+        -bool useBeliefWeighting
+        +decide(obs: InfoSet) Optional[Combo]
+        -iterate(world: GameState, root: MCTSNode) void
+        -select(node: MCTSNode, legal: Combo[]) Optional[Combo]
+    }
+    note for ISMCTSAgent "每手思考上限 1000ms（timeBudgetMs），到時就收手回報當前最佳走步 — 時間預算而非迭代預算，因為單步的合法走步數在大老二落差極大（開局含炸彈的手牌可能有數百種），固定迭代數會讓思考時間忽長忽短。一強兩中由 iterationCap 與 useBeliefWeighting 分檔：強 AI 跑滿 1000ms 並開啟 pass 推論；兩個中等 AI 設較低的 iterationCap，提早收手、也關掉 pass 推論（等於較不會讀牌）。三家仍共用同一個引擎，沒有第二套弱 AI 程式碼。"
+
+    class MCTSNode {
+        <<new>>
+        +visits: int
+        +totalReward: float
+        +availability: int
+        +children: Map~MCTSNode~
+        +ucb(parentAvailability: int, c: float) float
+    }
+    note for MCTSNode "availability 是 ISMCTS 必備的第二個計數：這個走步在多少個取樣世界裡「曾經合法」。只用 visits 算 UCB 會系統性高估稀有走步（例如只在少數世界裡成立的炸彈），AI 會變成亂丟炸彈。"
+
+    class BeliefSampler {
+        <<new>>
+        +sample(obs: InfoSet) GameState
+        -hardConstraints(obs: InfoSet) Bitmask[4]
+        -passPlausibility(world: GameState, obs: InfoSet) float
+    }
+    note for BeliefSampler "不是均勻亂發牌。先用已出牌與各家張數刷掉不可能的牌，再讀 InfoSet.passHistory 降低矛盾世界的權重。【實測修正】第一版對「手上有任何非炸彈牌壓得過卻 pass」一律罰分，40 局 A/B 量不到任何好處（勝率 16.7%、基準線 25%、均分 +0.5）。原因是留 A、2 不出本身就是正確打法，那個罰分在罰掉大量合理的世界。現在只把「明明有便宜牌（最小壓法在 10 以下）可壓卻 pass」當証據，越便宜罰越重。設計時假設「取樣品質比搜尋深度重要」，這一點尚未被數據支持。"
+
+    class RolloutPolicy {
+        <<new>>
+        -HandEvaluator evaluator
+        +playout(world: GameState, maxPlies: int) float[4]
+    }
+    note for RolloutPolicy "啟發式 playout，不是隨機出牌：能壓就出最小的、優先清掉拆不進牌組的散牌、炸彈留到手牌將出完或被壓死時才用。跑到 maxPlies 就截斷改用 HandEvaluator 估值。純隨機 playout 會把強牌與弱牌的勝率拉成同一團噪音，是這類遊戲最常見的失敗原因。"
+
+    class HandEvaluator {
+        <<new>>
+        +minTurns(hand: Bitmask) int
+        +value(hand: Bitmask, opponentSizes: int[3]) float
+    }
+    note for HandEvaluator "把手牌拆成最少回合能出完的牌組集合（記憶化的 set-cover 搜尋）。這是估值的主體：大老二的輸贏實質上就是「誰先把手牌拆乾淨」，而拆法好壞無法從張數看出來。"
+
+    %% =========================================================
+    %% 應用層
+    %% =========================================================
+    class GameEngine {
+        <<new>>
+        -GameState state
+        -Player[4] players
+        +playRound() int[4]
+        -settle() int[4]
+    }
+    note for GameEngine "計分依剩牌張數：8 張以上雙倍、10 張以上三倍、13 張全留四倍。這個分數同時是 MCTS 的報酬，不是只給贏或輸 — 不然 AI 一旦輸定了就會開始亂出牌，對人類玩家而言那是最難忍受的 bug。"
+
+    ISMCTSAgent ..|> Player : 三個 AI 共用這一個引擎
+    ISMCTSAgent --> BeliefSampler : 每次迭代重取一個可能世界
+    ISMCTSAgent *-- MCTSNode : 持有搜尋樹，跨世界共用統計
+    ISMCTSAgent --> RolloutPolicy : 走到葉節點後估這一局
+    MCTSNode --> InfoSet : 以資訊集為鍵，而非以狀態為鍵
+    RolloutPolicy --> HandEvaluator : 截斷時改用最少回合數估值
+    RolloutPolicy --> Rules : 取啟發式要挑的合法走步
+    HandEvaluator --> Rules : 枚舉手牌可拆出的牌組
+    GameState --> Rules : 查詢當前檯面下的合法走步
+    GameEngine --> GameState : 推進回合並結算
+    GameEngine --> Player : 向當前座位要一手牌
+
+    %% =========================================================
+    %% 實測（node arena.js，受測者輪坐四個座位，勝率基準線 25%）：
+    %%   · 擂臺校正：同策略對打 25.5% ±3.1，均分 +1.2  → 沒有座位偏差
+    %%   · 貪婪啟發式 vs 三個隨機：70.0%
+    %%   · 強 AI vs 三個貪婪：52.5% ±6.8，均分 +8.6   → ISMCTS 明顯勝過啟發式
+    %%   · 強 AI vs 三個中 AI：30.0% ±6.8，均分 +6.0   → 方向正確但未達顯著
+    %%   · 實測吞吐量：約 6,000 迭代/秒（強 AI 每手 1000ms）
+    %% =========================================================
+
+    %% =========================================================
+    %% 刻意不在這張圖裡（不是漏掉）：
+    %%
+    %%   - Card / Suit / Rank：形狀沒有爭議，簽章裡的 Card 與
+    %%     Bitmask 已經說完。唯一的決定是編碼 ordinal = 點數序*4+花色序
+    %%     （梅花3 為 0、黑桃2 為 51），好讓手牌能用 52-bit 整數表示，
+    %%     這點寫在 GameState 的 note 裡了。
+    %%
+    %%   - Undo / PassRecord / InfoSetKey：都是為了支撐上面已經
+    %%     標示的決定（可逆搜尋、pass 推論、樹鍵）而存在的小結構，
+    %%     自己的形狀沒有要 review 的東西。
+    %%
+    %%   - UI 與 HumanPlayer：HumanPlayer 只是把 Player 介面接到
+    %%     DOM 的點選事件（選牌、出牌、PASS），不影響規則與 AI 的
+    %%     任何決定。牌面排版、動畫、提示合法牌組這些屬於呈現層，
+    %%     等這份設計過了再談。
+    %%
+    %%   - Web Worker 的訊息協定：ISMCTSAgent 會跑在 Worker 裡
+    %%     （iterationBudget 決定思考時間，主執行緒不卡畫面），
+    %%     但 postMessage 的序列化格式是實作細節，不是設計決定。
+    %%
+    %%   - 多局累計、排行榜、存檔：GameEngine.playRound() 一次只跑
+    %%     一局。要打連莊賽再往外包一層，與本次的規則與 AI 無關。
+    %%
+    %%   - getter/setter、建構子、Logger、亂數產生器注入。
+    %% =========================================================

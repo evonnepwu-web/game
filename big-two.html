@@ -1,0 +1,1237 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>大老二對戰</title>
+<style>
+  :root{
+    --felt:#0f4d35; --felt2:#0a3a28; --ink:#1b1b1f; --line:rgba(255,255,255,.14);
+    --gold:#e8c468; --red:#d23b3b; --panel:rgba(0,0,0,.28);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    font:14px/1.5 "Noto Sans TC","Segoe UI",system-ui,sans-serif;
+    color:#f2f4f2; background:radial-gradient(ellipse at 50% 30%,var(--felt) 0%,var(--felt2) 70%,#06241a 100%);
+    display:flex; overflow:hidden;
+  }
+  /* ---------- 版面 ---------- */
+  #table{flex:1;display:grid;position:relative;
+    grid-template-columns:150px 1fr 150px;
+    grid-template-rows:118px 1fr 170px;
+    grid-template-areas:"n n n" "w c e" "s s s";
+    padding:14px;
+    padding-left:max(16px, env(safe-area-inset-left,0px));
+    padding-right:max(16px, env(safe-area-inset-right,0px));
+    gap:10px;min-width:0}
+  #seatN{grid-area:n} #seatW{grid-area:w} #seatE{grid-area:e}
+  #center{grid-area:c;min-width:0} #south{grid-area:s;min-width:0}
+  #side{width:286px;flex:none;background:var(--panel);border-left:1px solid var(--line);
+    display:flex;flex-direction:column}
+
+  /* ---------- AI 座位 ---------- */
+  .seat{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+  #seatW,#seatE{justify-content:center}
+  .nameplate{display:flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;
+    background:rgba(0,0,0,.32);border:1px solid var(--line);white-space:nowrap}
+  .nameplate.active{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 18px rgba(232,196,104,.35)}
+  .nameplate .tier{font-size:11px;opacity:.7}
+  .count{font-variant-numeric:tabular-nums;font-weight:700;color:var(--gold)}
+  .thinking{font-size:12px;color:var(--gold);height:16px}
+  .dots::after{content:"";animation:dots 1.1s steps(4,end) infinite}
+  @keyframes dots{0%{content:""}25%{content:"·"}50%{content:"··"}75%{content:"···"}}
+  .backrow{display:flex}
+  .backrow i{display:block;width:13px;height:30px;margin-left:-7px;border-radius:3px;
+    background:linear-gradient(135deg,#2b4f7a,#16304f);border:1px solid rgba(255,255,255,.22)}
+  .backrow i:first-child{margin-left:0}
+
+  /* ---------- 檯面 ---------- */
+  #center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+  #tableLabel{font-size:12px;letter-spacing:.14em;opacity:.6}
+  #tableCards{display:flex;gap:5px;min-height:92px;align-items:center}
+  #tableInfo{font-size:13px;height:20px;color:var(--gold)}
+  .passmark{padding:4px 10px;border:1px dashed var(--line);border-radius:6px;opacity:.6;font-size:12px}
+
+  /* ---------- 牌 ---------- */
+  .card{width:58px;height:82px;border-radius:7px;background:#fdfdf8;color:var(--ink);
+    border:1px solid #cfcfc4;box-shadow:0 2px 6px rgba(0,0,0,.35);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    font-weight:700;user-select:none;flex:none;position:relative}
+  .card .r{font-size:21px;line-height:1}
+  .card .s{font-size:19px;line-height:1.1}
+  .card.red{color:var(--red)}
+  .card.sm{width:42px;height:60px}
+  .card.sm .r{font-size:15px} .card.sm .s{font-size:14px}
+
+  /* ---------- 手牌 ---------- */
+  #south{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:12px}
+  #hand{display:flex;justify-content:center;min-height:98px;align-items:flex-end;padding-bottom:14px;overflow-x:auto}
+  #hand .card{margin-left:-14px;cursor:pointer;transition:transform .12s,box-shadow .12s}
+  #hand .card:first-child{margin-left:0}
+  #hand .card:hover{transform:translateY(-7px)}
+  #hand .card.sel{transform:translateY(-17px);box-shadow:0 0 0 2px var(--gold),0 6px 14px rgba(0,0,0,.45)}
+  #hand .card.hintable::after{content:"";position:absolute;inset:auto 0 4px 0;height:3px;
+    margin:0 auto;width:22px;border-radius:2px;background:var(--gold);opacity:.85}
+  #controls{display:flex;gap:9px;align-items:center;flex-wrap:wrap;justify-content:center}
+  button{font:inherit;font-weight:600;padding:9px 18px;border-radius:8px;cursor:pointer;
+    border:1px solid var(--line);background:rgba(255,255,255,.1);color:#f2f4f2}
+  button:hover:not(:disabled){background:rgba(255,255,255,.18)}
+  button:disabled{opacity:.35;cursor:not-allowed}
+  button.primary{background:var(--gold);color:#3a2b05;border-color:#f0d58a}
+  button.primary:hover:not(:disabled){background:#f2d684}
+  .lvl{display:flex;align-items:center;gap:6px;font-size:13px;opacity:.85}
+  .lvl select{font:inherit;font-weight:600;padding:8px 10px;border-radius:8px;
+    border:1px solid var(--line);background:rgba(255,255,255,.1);color:#f2f4f2;cursor:pointer}
+  .lvl select option{background:#0e3526;color:#f2f4f2}
+  #verdict{font-size:13px;min-height:20px;min-width:230px;text-align:center}
+  #verdict.ok{color:#8fe3a4} #verdict.bad{color:#ff9f9f}
+
+  /* ---------- 側欄 ---------- */
+  #side h2{margin:0;padding:13px 15px 9px;font-size:12px;letter-spacing:.16em;
+    text-transform:uppercase;opacity:.65;font-weight:600}
+  #scores{padding:0 15px 13px;border-bottom:1px solid var(--line)}
+  #scores table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  #scores td{padding:4px 0;font-size:13px}
+  #scores td:last-child{text-align:right;font-weight:700}
+  #scores tr.you td{color:var(--gold)}
+  #log{flex:1;overflow-y:auto;padding:4px 15px 15px;font-size:12.5px;line-height:1.65}
+  #log div{padding:2px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+  #log .me{color:var(--gold)} #log .sys{opacity:.55;font-style:italic}
+  #log b{font-weight:700}
+  #rules{padding:11px 15px;border-top:1px solid var(--line);font-size:11.5px;
+    line-height:1.7;opacity:.6}
+
+  /* ---------- 結算 ---------- */
+  #over{position:absolute;inset:0;display:none;place-items:center;
+    background:rgba(3,20,14,.86);backdrop-filter:blur(3px);z-index:5}
+  #over.show{display:grid}
+  #overBox{background:#0e3526;border:1px solid var(--gold);border-radius:14px;
+    padding:28px 36px;text-align:center;min-width:330px}
+  #overBox h3{margin:0 0 6px;font-size:24px;color:var(--gold)}
+  #overBox p{margin:0 0 18px;opacity:.75;font-size:13px}
+  #overBox table{width:100%;border-collapse:collapse;margin-bottom:20px;
+    font-variant-numeric:tabular-nums}
+  #overBox td{padding:6px 0;font-size:14px;border-bottom:1px solid var(--line);text-align:left}
+  #overBox td:last-child{text-align:right;font-weight:700}
+  @media (max-width:980px){ #side{display:none} }
+  /* ---------- 手機寬度 ----------
+     原本的三欄 grid（左右各 150px 固定寬）在手機寬度下擠不下，
+     改成單欄直向排列：DOM 順序 對面、左、右、檯面、手牌，
+     剛好是由上到下合理的閱讀順序，不需要另外重排 HTML。
+     手牌的卡片另外縮小並加上 overflow-x:auto 當保險，
+     正常情況下 13 張牌縮小後就已經放得下，不需要真的捲動。 */
+  @media (max-width:640px){
+    #table{display:flex;flex-direction:column;padding:10px;
+      padding-left:max(16px, env(safe-area-inset-left,0px));
+      padding-right:max(16px, env(safe-area-inset-right,0px));
+      gap:8px}
+    #hand{min-height:72px}
+    #hand .card{width:36px;height:51px;margin-left:-12px}
+    #hand .card .r{font-size:13px}
+    #hand .card .s{font-size:12px}
+  }
+</style>
+</head>
+<body>
+<div id="table">
+  <div class="seat" id="seatN"></div>
+  <div class="seat" id="seatW"></div>
+  <div class="seat" id="seatE"></div>
+  <div id="center">
+    <div id="tableLabel">檯　面</div>
+    <div id="tableCards"></div>
+    <div id="tableInfo"></div>
+  </div>
+  <div id="south">
+    <div id="hand"></div>
+    <div id="controls">
+      <button id="btnPlay" class="primary">出牌</button>
+      <button id="btnPass">PASS</button>
+      <button id="btnHint">提示</button>
+      <button id="btnSort">依花色排</button>
+      <label class="lvl">AI 難度
+        <select id="level">
+          <option value="weak">弱</option>
+          <option value="medium" selected>中</option>
+          <option value="strong">強</option>
+        </select>
+      </label>
+      <span id="verdict"></span>
+    </div>
+  </div>
+  <div id="over"><div id="overBox">
+    <h3 id="overTitle"></h3><p id="overSub"></p>
+    <table id="overScores"></table>
+    <button id="btnAgain" class="primary">再來一局</button>
+  </div></div>
+</div>
+
+<aside id="side">
+  <h2>累計分數</h2>
+  <div id="scores"></div>
+  <h2>出牌紀錄</h2>
+  <div id="log"></div>
+  <div id="rules">
+    點數 3→2，花色 ♣&lt;♦&lt;♥&lt;♠　·　首局持 ♣3 先出<br>
+    不可出三張（三條 JJJ、三連張 567 都不行）<br>
+    不可出同花（五張同花色但不連續不行，例如 ♥6 ♥7 ♥8 ♥Q ♥2）<br>
+    五張同型才比：順子只比順子、葫蘆只比葫蘆<br>
+    鐵支（四同點＋墊牌）與同花順為炸彈，任何檯面都能丟<br>
+    順子共 10 種，A-2-3-4-5 最小、2-3-4-5-6 最大（J-Q-K-A-2 不合法）<br>
+    同順型比第一張的花色（3-4-5-6-7 比的是 3）<br>
+    PASS 不鎖人，輪回來還能出
+  </div>
+</aside>
+
+<!-- ===================================================================
+     引擎：規則 + 可逆狀態 + 估值 + ISMCTS。
+     這個 script 在主執行緒執行（UI 要用 Rules 驗證玩家出牌），
+     同時它的 textContent 會被原封不動餵給 Web Worker，
+     所以 AI 與 UI 永遠跑同一份規則，不會有兩套實作漂移。
+     =================================================================== -->
+<script id="engine">
+/* ========================= 規則層 ========================= */
+var RANKS = ['3','4','5','6','7','8','9','10','J','Q','K','A','2'];
+var SUITS = ['♣','♦','♥','♠'];          // 梅花 方塊 愛心 黑桃（由小到大）
+// TRIPLE 保留編號但已不是可出的牌型（見 classify）：三條只存在於葫蘆內部。
+// 不重新編號是為了不動到既有的 key 與 moveKey 字串。
+// FLUSH（同花，五張同花色但點數不連續）已移除，不再是合法牌型（2026-11-27）。
+// TRIPLE 同理（見上一輪變更）。兩者都保留編號不重新排，避免動到既有 key 與 moveKey 字串。
+var CT = { SINGLE:1, PAIR:2, TRIPLE:3, STRAIGHT:4, FLUSH:5,
+           FULL_HOUSE:6, FOUR:7, STRAIGHT_FLUSH:8 };
+var CT_NAME = {1:'單張',2:'對子',3:'三條',4:'順子',5:'同花',6:'葫蘆',7:'鐵支',8:'同花順'};
+var CT_SIZE = {1:1,2:2,3:3,4:5,5:5,6:5,7:5,8:5};
+
+// ordinal = 點數序*4 + 花色序  ->  梅花3 = 0, 黑桃2 = 51。單張比大小就是比 ordinal。
+function rankOf(c){ return c >> 2; }
+function suitOf(c){ return c & 3; }
+function cardName(c){ return SUITS[suitOf(c)] + RANKS[rankOf(c)]; }
+function cardsName(a){ return a.map(cardName).join(' '); }
+
+/* ---------- 順型表：順子與同花順唯一的判定來源 ----------
+   本遊戲只允許這 10 種順型，陣列索引就是強度（由小到大）。
+   點數序 index：0=3 1=4 2=5 3=6 4=7 5=8 6=9 7=10 8=J 9=Q 10=K 11=A 12=2
+
+   A-2-3-4-5 與 2-3-4-5-6 是繞圈順型，不可能用「排序後點數連續」判出來，
+   所以這裡用明確的順型表。classify、走步產生、rollout 全部只讀這一份，
+   不另外實作第二套順子判定 —— 先前那套窗格迴圈在 5 個地方各寫一次，
+   任何一處改動都可能讓 AI 與玩家的合法性判定不一致。 */
+var STRAIGHT_PATTERNS = [
+  [11,12, 0, 1, 2],   // 0  A-2-3-4-5   最小
+  [ 0, 1, 2, 3, 4],   // 1  3-4-5-6-7
+  [ 1, 2, 3, 4, 5],   // 2  4-5-6-7-8
+  [ 2, 3, 4, 5, 6],   // 3  5-6-7-8-9
+  [ 3, 4, 5, 6, 7],   // 4  6-7-8-9-10
+  [ 4, 5, 6, 7, 8],   // 5  7-8-9-10-J
+  [ 5, 6, 7, 8, 9],   // 6  8-9-10-J-Q
+  [ 6, 7, 8, 9,10],   // 7  9-10-J-Q-K
+  [ 7, 8, 9,10,11],   // 8  10-J-Q-K-A
+  [12, 0, 1, 2, 3]    // 9  2-3-4-5-6   最大
+];
+/* 同順型之間比「第一張」的花色（2026-11-27 指定）。
+   第一張 = 該順型序列的首張：
+     A-2-3-4-5  -> A
+     2-3-4-5-6  -> 2
+     3-4-5-6-7  -> 3     （注意：比的是 3，不是 7）
+     10-J-Q-K-A -> 10
+   對 10 種順型一律適用，所以強度順序是「順型 -> 第一張花色」，不會亂。 */
+var STRAIGHT_LEAD = STRAIGHT_PATTERNS.map(function(p){ return p[0]; });
+
+var STRAIGHT_LOOKUP = {};
+STRAIGHT_PATTERNS.forEach(function(p, i){
+  STRAIGHT_LOOKUP[p.slice().sort(function(a,b){ return a-b; }).join(',')] = i;
+});
+
+// 回傳順型索引（0-9），不是合法順型就回 -1。cs 需為 5 張、依 ordinal 排序。
+function straightPatternOf(cs){
+  if (cs.length !== 5) return -1;
+  var rs = [], i;
+  for (i=0;i<5;i++) rs.push(rankOf(cs[i]));
+  rs.sort(function(a,b){ return a-b; });
+  for (i=1;i<5;i++) if (rs[i] === rs[i-1]) return -1;      // 有同點數就不是順子
+  var ix = STRAIGHT_LOOKUP[rs.join(',')];
+  return ix === undefined ? -1 : ix;
+}
+// 順子與同花順共用的 key：順型索引 * 4 + 第一張的花色。
+// 範圍 0-39，嚴格遞增：順型決定大段，第一張花色決定段內。
+// 最小同花順 梅花A-2-3-4-5 = 0；最大同花順 黑桃2-3-4-5-6 = 39。
+function straightKey(cs, pat){
+  var leadRank = STRAIGHT_LEAD[pat], i;
+  for (i=0;i<5;i++) if (rankOf(cs[i]) === leadRank) return pat*4 + suitOf(cs[i]);
+  return pat*4;
+}
+
+function mkCombo(type, cards, key){
+  return { type:type, cards:cards, key:key,
+           isBomb: type===CT.FOUR || type===CT.STRAIGHT_FLUSH };
+}
+
+// 辨識一組牌是什麼牌型；不合法回 null。UI 驗證玩家出牌、AI 產生走步都走這裡。
+function classify(cards){
+  var n = cards.length, i;
+  // 合法張數只有 1、2、5。三張一律不合法（三條 JJJ、三連張 567 都不能出）；
+  // 三條仍然存在於葫蘆內部，但不能單獨成一手。
+  if (n!==1 && n!==2 && n!==5) return null;
+  var cs = cards.slice().sort(function(a,b){return a-b;});
+  for (i=1;i<n;i++) if (cs[i]===cs[i-1]) return null;        // 同一張牌不能用兩次
+  if (n===1) return mkCombo(CT.SINGLE, cs, cs[0]);
+  if (n===2) return rankOf(cs[0])===rankOf(cs[1]) ? mkCombo(CT.PAIR, cs, cs[1]) : null;
+
+  // ---- 五張 ----
+  var cnt = {}, r;
+  for (i=0;i<5;i++){ r = rankOf(cs[i]); cnt[r] = (cnt[r]||0)+1; }
+  var ranks = Object.keys(cnt).map(Number);
+  var sameSuit = true;
+  for (i=1;i<5;i++) if (suitOf(cs[i])!==suitOf(cs[0])) { sameSuit=false; break; }
+
+  if (ranks.length===2){
+    var a=ranks[0], b=ranks[1];
+    if (cnt[a]===4) return mkCombo(CT.FOUR, cs, a);          // 鐵支：四同點＋墊牌，比四張的點數
+    if (cnt[b]===4) return mkCombo(CT.FOUR, cs, b);
+    if (cnt[a]===3) return mkCombo(CT.FULL_HOUSE, cs, a);    // 葫蘆：比三條的點數
+    if (cnt[b]===3) return mkCombo(CT.FULL_HOUSE, cs, b);
+    return null;
+  }
+  if (ranks.length===5){
+    // 同花順 = 順子 && 同花：共用同一個順型判定，不替同花順放寬條件
+    // 同花（五張同花色、點數不連續）已移除，不再是合法牌型。
+    // 同花色但不符合順型表 -> 不合法；同花色且符合順型表 -> 同花順。
+    var pat = straightPatternOf(cs);
+    if (pat >= 0)
+      return mkCombo(sameSuit ? CT.STRAIGHT_FLUSH : CT.STRAIGHT, cs, straightKey(cs, pat));
+    return null;
+  }
+  return null;
+}
+
+// a 壓不壓得過 b（b 為 null 表示自由領牌）
+function beats(a, b){
+  if (!a) return false;
+  if (!b) return true;
+  if (a.isBomb){
+    if (!b.isBomb) return true;                                 // 炸彈壓任何檯面
+    if (a.type !== b.type) return a.type === CT.STRAIGHT_FLUSH;  // 同花順 > 鐵支
+    return a.key > b.key;
+  }
+  if (b.isBomb) return false;
+  if (a.type !== b.type) return false;                          // 同型才比
+  return a.key > b.key;
+}
+
+/* ---------- 走步產生 ----------
+   AI 看到的動作集合刻意做過等價剪枝（見檔末說明），但保證：
+   任何壓得過當前檯面的牌型，只要手上做得出來，就一定有代表被產生出來。 */
+function genMoves(hand, table){
+  var byRank = [], bySuit = [], i, c, r, s, st;
+  for (i=0;i<13;i++) byRank.push([]);
+  for (i=0;i<4;i++) bySuit.push([]);
+  for (i=0;i<hand.length;i++){ c=hand[i]; byRank[rankOf(c)].push(c); bySuit[suitOf(c)].push(c); }
+
+  var out = [], seen = {};
+  function emit(cards, wantType){
+    var m = classify(cards);
+    if (!m) return;
+    if (wantType && m.type !== wantType) return;
+    if (!beats(m, table)) return;
+    var k = m.type + ':' + m.cards.join('.');
+    if (seen[k]) return;
+    seen[k] = 1; out.push(m);
+  }
+  var free = !table, need = table ? table.type : 0;
+
+  // 炸彈：任何檯面都能丟，所以不管檯面是什麼都要產生
+  for (r=0;r<13;r++) if (byRank[r].length === 4){
+    for (i=0;i<hand.length;i++) if (rankOf(hand[i])!==r){         // 墊牌取最小的
+      emit(byRank[r].concat([hand[i]]), CT.FOUR); break;
+    }
+  }
+  for (s=0;s<4;s++){
+    var have = {};
+    for (i=0;i<bySuit[s].length;i++) have[rankOf(bySuit[s][i])] = bySuit[s][i];
+    for (st=0;st<STRAIGHT_PATTERNS.length;st++){
+      var pr = STRAIGHT_PATTERNS[st], run = [], ok = true;
+      for (i=0;i<5;i++){ if (have[pr[i]]===undefined){ ok=false; break; } run.push(have[pr[i]]); }
+      if (ok) emit(run, CT.STRAIGHT_FLUSH);
+    }
+  }
+
+  if (free || need===CT.SINGLE)
+    for (i=0;i<hand.length;i++) emit([hand[i]], CT.SINGLE);
+
+  if (free || need===CT.PAIR)
+    for (r=0;r<13;r++){ var g=byRank[r]; if (g.length>=2){
+      emit([g[0],g[1]], CT.PAIR);                        // 留高花色：出最小的一對
+      emit([g[g.length-2],g[g.length-1]], CT.PAIR);      // 壓大牌用：同點數最大的一對
+    }}
+
+  if (free || need===CT.STRAIGHT)
+    for (st=0;st<STRAIGHT_PATTERNS.length;st++){
+      var pc = STRAIGHT_PATTERNS[st], cols = [], okk = true;
+      for (i=0;i<5;i++){ if (!byRank[pc[i]].length){ okk=false; break; } cols.push(byRank[pc[i]]); }
+      if (!okk) continue;
+      var lo = cols.map(function(g2){ return g2[0]; });
+      emit(lo, CT.STRAIGHT);                                        // 全取最小花色
+      // cols[0] 對應 pc[0]，正是 STRAIGHT_LEAD 定義的第一張。
+      // 大小只看第一張的花色，所以要壓過同順型的對手，必須換這一張 ——
+      // 換最後一張完全不影響強度，AI 會找不到合法的壓法。
+      var hiLead = lo.slice(); hiLead[0] = cols[0][cols[0].length-1];
+      emit(hiLead, CT.STRAIGHT);                                    // 第一張換最大花色，壓人用
+      for (i=0;i<5;i++) if (cols[i].length>=2){                     // 避開剛好湊成同花順的情況
+        var alt = lo.slice(); alt[i] = cols[i][1]; emit(alt, CT.STRAIGHT); break;
+      }
+    }
+
+  if (free || need===CT.FULL_HOUSE)
+    for (r=0;r<13;r++) if (byRank[r].length>=3)
+      for (var p=0;p<13;p++) if (p!==r && byRank[p].length>=2){
+        emit(byRank[r].slice(0,3).concat(byRank[p].slice(0,2)), CT.FULL_HOUSE); break;  // 配最便宜的對子
+      }
+
+  return out;
+}
+
+/* ========================= 狀態層 ========================= */
+function GameState(hands, turn, table, tableOwner, passes){
+  this.hands = hands; this.turn = turn;
+  this.table = table || null;
+  this.tableOwner = (tableOwner===undefined||tableOwner===null) ? turn : tableOwner;
+  this.consecutivePasses = passes || 0; this.winner = -1;
+}
+GameState.prototype.activeCount = function(){
+  var n=0; for (var i=0;i<4;i++) if (this.hands[i].length) n++; return n;
+};
+GameState.prototype.nextActive = function(from){
+  for (var i=1;i<=4;i++){ var s=(from+i)&3; if (this.hands[s].length) return s; }
+  return from;
+};
+GameState.prototype.legalMoves = function(){ return genMoves(this.hands[this.turn], this.table); };
+GameState.prototype.isTerminal = function(){ return this.winner >= 0; };
+GameState.prototype.remaining = function(){ return this.hands.map(function(h){return h.length;}); };
+
+// play/rollback 成對：搜尋期間原地改狀態，不複製物件
+GameState.prototype.play = function(move){
+  var u = { seat:this.turn, table:this.table, owner:this.tableOwner,
+            passes:this.consecutivePasses, removed:null, winner:this.winner };
+  if (!move){
+    this.consecutivePasses++;
+    if (this.consecutivePasses >= this.activeCount()-1){    // 連續 pass 收檯面
+      this.table = null; this.consecutivePasses = 0;
+      this.turn = this.hands[this.tableOwner].length ? this.tableOwner
+                                                     : this.nextActive(this.tableOwner);
+    } else {
+      this.turn = this.nextActive(this.turn);               // pass 不鎖人：下一圈還能出
+    }
+    return u;
+  }
+  var h = this.hands[this.turn];
+  u.removed = move.cards.slice();
+  for (var i=0;i<move.cards.length;i++){
+    var ix = h.indexOf(move.cards[i]);
+    // indexOf 回 -1 時 splice(-1,1) 會默默砍掉最後一張牌，把狀態悄悄弄壞。
+    // indexOf 本來就要算，所以這個檢查是免費的：寧可大聲壞掉。
+    if (ix < 0) throw new Error('play(): 座位 ' + this.turn + ' 手上沒有 ' + cardName(move.cards[i]));
+    h.splice(ix, 1);
+  }
+  this.table = move; this.tableOwner = this.turn; this.consecutivePasses = 0;
+  if (!h.length){ this.winner = this.turn; return u; }
+  this.turn = this.nextActive(this.turn);
+  return u;
+};
+GameState.prototype.rollback = function(u){
+  if (u.removed){
+    var h = this.hands[u.seat];
+    for (var i=0;i<u.removed.length;i++) h.push(u.removed[i]);
+    h.sort(function(a,b){return a-b;});
+  }
+  this.table = u.table; this.tableOwner = u.owner;
+  this.consecutivePasses = u.passes; this.turn = u.seat; this.winner = u.winner;
+};
+
+/* ---------- 計分 ----------
+   剩牌張數計分，8 張以上雙倍、10 張以上三倍、13 張四倍。
+   這個分數同時就是 MCTS 的報酬：不是只給贏/輸，
+   否則 AI 一旦輸定了就會開始亂出牌。 */
+function penaltyOf(n){
+  if (!n) return 0;
+  var m = n===13 ? 4 : n>=10 ? 3 : n>=8 ? 2 : 1;
+  return n*m;
+}
+function settle(rem){ return rem.map(penaltyOf); }
+function payoffs(rem){
+  var p = settle(rem);
+  return p.map(function(pi,i){
+    var s=0; for (var j=0;j<4;j++) if (j!==i) s += p[j]-pi; return s;
+  });
+}
+function rewardVec(rem){
+  return payoffs(rem).map(function(v){
+    var x = (v+156)/312; return x<0?0:x>1?1:x;
+  });
+}
+
+/* ========================= 手牌拆解估值 =========================
+   大老二的輸贏實質上是「誰先把手牌拆乾淨」，而拆法好壞看不出在張數上。
+   minTurns = 拆完手牌最少要幾個回合；小手牌用有預算上限的窮舉，大手牌用貪婪。 */
+function minTurnsGreedy(hand){
+  var h = hand.slice(), turns = 0, i;
+  while (h.length){
+    var ms = genMoves(h, null), best = ms[0];
+    for (i=1;i<ms.length;i++){
+      var m = ms[i];
+      if (CT_SIZE[m.type] > CT_SIZE[best.type] ||
+         (CT_SIZE[m.type]===CT_SIZE[best.type] && m.key < best.key)) best = m;
+    }
+    for (i=0;i<best.cards.length;i++) h.splice(h.indexOf(best.cards[i]), 1);
+    turns++;
+  }
+  return turns;
+}
+function minTurns(hand){
+  if (hand.length > 8) return minTurnsGreedy(hand);
+  var memo = {}, budget = 3000;
+  function go(h){
+    if (!h.length) return 0;
+    var k = h.join(',');
+    if (memo[k] !== undefined) return memo[k];
+    if (--budget < 0) return minTurnsGreedy(h);
+    var ms = genMoves(h, null), best = 99;
+    for (var i=0;i<ms.length;i++){
+      var rest = h.slice(), cc = ms[i].cards;
+      for (var j=0;j<cc.length;j++) rest.splice(rest.indexOf(cc[j]), 1);
+      var v = 1 + go(rest);
+      if (v < best) best = v;
+      if (best === 1) break;
+    }
+    memo[k] = best; return best;
+  }
+  return go(hand.slice());
+}
+// playout 跑到上限還沒結束時的估值：誰拆得快誰先出完
+function estimateRemaining(st){
+  var t = st.hands.map(minTurns), mn = Math.min(t[0],t[1],t[2],t[3]);
+  return st.hands.map(function(h,i){
+    return t[i]===mn ? 0 : Math.round(h.length * (t[i]-mn) / t[i]);
+  });
+}
+
+/* ========================= 啟發式 playout =========================
+   不是隨機出牌。純隨機 playout 會把強牌與弱牌的勝率拉成同一團噪音，
+   是這類遊戲最常見的失敗原因。
+
+   效能上的關鍵分工：
+     · 樹搜尋的動作集合用完整的 genMoves —— 這關係到搜尋的正確性。
+     · playout 要跑幾百萬步，改走 O(13) 的專用掃描，不呼叫 genMoves。
+   單張/對子/三條的檯面可以直接掃出「最小壓得過的那一手」；
+   只有五張檯面需要走較貴的路徑。這個剪枝只影響 playout 的策略品質，
+   不影響搜尋正確性 —— 產生的每一手都還是經過 classify 與 beats 驗證的合法牌。 */
+function rankCounts(hand){
+  var rc = [0,0,0,0,0,0,0,0,0,0,0,0,0];
+  for (var i=0;i<hand.length;i++) rc[rankOf(hand[i])]++;
+  return rc;
+}
+function cardsOfRank(hand, r){
+  var out = [];
+  for (var i=0;i<hand.length;i++) if (rankOf(hand[i])===r) out.push(hand[i]);
+  return out;
+}
+// 最小壓得過檯面的單張。hand 遞增排序，第一張超過 key 的就是答案。
+function cheapestSingle(hand, key){
+  for (var i=0;i<hand.length;i++) if (hand[i] > key) return [hand[i]];
+  return null;
+}
+// 最小壓得過檯面的對子。對子的 key 是較大那張；高點數的對子 key 必定大於
+// 低點數的對子，所以點數由小往大掃，第一個壓得過的就是全域最小。
+function cheapestPair(hand, key){
+  var rc = rankCounts(hand);
+  for (var r=0;r<13;r++){
+    if (rc[r] < 2) continue;
+    var g = cardsOfRank(hand, r);
+    for (var j=1;j<g.length;j++) if (g[j] > key) return [g[0], g[j]];
+  }
+  return null;
+}
+// 手上做得出來、且壓得過檯面的炸彈（先找同花順，它比鐵支大）
+function anyBomb(hand, table){
+  var i, s, st, r, bySuit = [[],[],[],[]];
+  for (i=0;i<hand.length;i++) bySuit[suitOf(hand[i])].push(hand[i]);
+  for (s=0;s<4;s++){
+    var have = {};
+    for (i=0;i<bySuit[s].length;i++) have[rankOf(bySuit[s][i])] = bySuit[s][i];
+    for (st=0;st<STRAIGHT_PATTERNS.length;st++){
+      var pr = STRAIGHT_PATTERNS[st], run = [], ok = true;
+      for (i=0;i<5;i++){ if (have[pr[i]]===undefined){ ok=false; break; } run.push(have[pr[i]]); }
+      if (ok){ var m = classify(run); if (m && beats(m, table)) return m; }
+    }
+  }
+  var rc = rankCounts(hand);
+  for (r=0;r<13;r++) if (rc[r]===4){
+    var q = cardsOfRank(hand, r);
+    for (i=0;i<hand.length;i++) if (rankOf(hand[i])!==r){
+      var mm = classify(q.concat([hand[i]]));
+      if (mm && beats(mm, table)) return mm;
+      break;                                   // 墊牌取最小的就夠，不影響大小
+    }
+  }
+  return null;
+}
+// 領牌：優先把五張清掉（牌數多、拆解回合少），炸彈不拿來開牌
+function fastLead(hand, allowBomb){
+  var rc = rankCounts(hand), r, p, i, st, m;
+  for (st=0;st<STRAIGHT_PATTERNS.length;st++){
+    var pr = STRAIGHT_PATTERNS[st], run = [], ok = true;
+    for (i=0;i<5;i++){ if (!rc[pr[i]]){ ok=false; break; } run.push(cardsOfRank(hand, pr[i])[0]); }
+    if (!ok) continue;
+    m = classify(run);
+    if (m && (allowBomb || !m.isBomb)) return m;
+  }
+  for (r=0;r<13;r++) if (rc[r]>=3)
+    for (p=0;p<13;p++) if (p!==r && rc[p]>=2){
+      m = classify(cardsOfRank(hand, r).slice(0,3).concat(cardsOfRank(hand, p).slice(0,2)));
+      if (m) return m;
+    }
+  for (r=0;r<13;r++) if (rc[r]>=2) return classify(cardsOfRank(hand, r).slice(0,2));
+  return classify([hand[0]]);
+}
+function heuristicMove(st){
+  var hand = st.hands[st.turn], tbl = st.table, i, mv = null, cs;
+  if (!hand.length) return null;
+
+  if (tbl){
+    if (tbl.type === CT.SINGLE)      { cs = cheapestSingle(hand, tbl.key); mv = cs && classify(cs); }
+    else if (tbl.type === CT.PAIR)   { cs = cheapestPair(hand, tbl.key);   mv = cs && classify(cs); }
+    else if (!tbl.isBomb){
+      var ms = genMoves(hand, tbl);               // 五張檯面：走完整產生，取最小的同型
+      for (i=0;i<ms.length;i++)
+        if (!ms[i].isBomb && (!mv || ms[i].key < mv.key)) mv = ms[i];
+    }
+    if (mv){
+      var topRank = 0;
+      for (i=0;i<mv.cards.length;i++) if (rankOf(mv.cards[i]) > topRank) topRank = rankOf(mv.cards[i]);
+      // 手牌還多、而唯一壓法要動用 A 或 2 時，有機率收著不出
+      if (hand.length > 6 && topRank >= 11 && Math.random() < 0.55) return null;
+      return mv;
+    }
+    // 炸彈留到手牌將出完、或對手也丟了炸彈時才用
+    if (tbl.isBomb || hand.length <= 6) return anyBomb(hand, tbl);
+    return null;
+  }
+  return fastLead(hand, hand.length <= 6);
+}
+function playout(st, maxPlies){
+  var stack = [], plies = 0;
+  while (!st.isTerminal() && plies < maxPlies){
+    stack.push(st.play(heuristicMove(st))); plies++;
+  }
+  var rem = st.isTerminal() ? st.remaining() : estimateRemaining(st);
+  var rv = rewardVec(rem);
+  while (stack.length) st.rollback(stack.pop());
+  return rv;
+}
+
+/* ========================= 信念取樣（determinization） =========================
+   不是均勻亂發牌。先用已出牌與各家張數刷掉不可能的牌，再讀 pass 紀錄：
+   若某個世界會讓對手先前的 pass 變得不合理（手上明明壓得過卻不出），就降低它的權重。
+   注意：第一版的懲罰函式定量量不到好處（見 passPlausibility 的註解）。
+   現在這版只拿「明明有便宜牌可壓卻 pass」當証據，
+   實測結果寫在 docs/plans 的設計圖裏，別冭直覺相信它有效。 */
+function unseenCards(obs){
+  var known = {}, i;
+  for (i=0;i<obs.myHand.length;i++) known[obs.myHand[i]] = 1;
+  for (i=0;i<obs.played.length;i++) known[obs.played[i]] = 1;
+  var out = [];
+  for (i=0;i<52;i++) if (!known[i]) out.push(i);
+  return out;
+}
+function dealWorld(obs, unseen){
+  var pool = unseen.slice(), i, j, t;
+  for (i=pool.length-1;i>0;i--){ j=(Math.random()*(i+1))|0; t=pool[i]; pool[i]=pool[j]; pool[j]=t; }
+  var hands = [null,null,null,null], at = 0;
+  for (var s=0;s<4;s++){
+    if (s === obs.seat){ hands[s] = obs.myHand.slice(); continue; }
+    hands[s] = pool.slice(at, at + obs.handSizes[s]).sort(function(a,b){return a-b;});
+    at += obs.handSizes[s];
+  }
+  return new GameState(hands, obs.turn, obs.table, obs.tableOwner, obs.consecutivePasses);
+}
+// 這個世界與 pass 紀錄有多矛盾：越高表示越不可能是真的。
+//
+// 第一版對「手上有任何非炸彈牌壓得過卻 pass」一律罰 1 分，實測完全沒有效果
+// （40 局 A/B 勝率 16.7% vs 基準線 25%，均分 +0.5）。原因是留著 A、2 不出
+// 是正確打法 —— 連我自己的 rollout policy 都有 55% 機率這麼做 —— 所以那個
+// 懲罰在罰掉大量合理的世界，訊號被雜訊蓋掉。
+//
+// 現在只把「明明有便宜的牌可以壓卻 pass」當作證據，而且越便宜罰越重。
+// 留大牌不罰、只有炸彈壓得過也不罰。
+function passPlausibility(world, obs){
+  var pen = 0, h = obs.passHistory, start = Math.max(0, h.length - 8);
+  for (var i=start;i<h.length;i++){
+    var rec = h[i];
+    if (rec.seat === obs.seat) continue;
+    var ms = genMoves(world.hands[rec.seat], rec.table);
+    var cheapest = -1;
+    for (var j=0;j<ms.length;j++){
+      if (ms[j].isBomb) continue;                  // 留炸彈完全合理，不算證據
+      var top = 0, cc = ms[j].cards;
+      for (var k=0;k<cc.length;k++) if (rankOf(cc[k]) > top) top = rankOf(cc[k]);
+      if (cheapest < 0 || top < cheapest) cheapest = top;
+    }
+    if (cheapest < 0) continue;                    // 根本壓不過 → 這個 pass 本來就合理
+    // 點數序：0=3 … 7=10, 8=J, 11=A, 12=2。只有最便宜的壓法在 10 以下才算不合理。
+    if (cheapest <= 7) pen += (8 - cheapest) / 8;
+  }
+  return pen;
+}
+function buildWorldPool(obs, profile){
+  var unseen = unseenCards(obs), pool = [];
+  for (var i=0;i<profile.poolSize;i++){
+    var best = null, bestPen = Infinity;
+    var tries = profile.useBeliefWeighting ? 6 : 1;
+    for (var t=0;t<tries;t++){
+      var w = dealWorld(obs, unseen);
+      if (!profile.useBeliefWeighting){ best = w; break; }
+      var pen = passPlausibility(w, obs);
+      if (pen < bestPen){ bestPen = pen; best = w; }
+      if (bestPen < 0.05) break;                   // 已經和 pass 紀錄完全相容
+    }
+    pool.push(best);
+  }
+  return pool;
+}
+
+/* ========================= ISMCTS =========================
+   統計掛在「資訊集」上而非狀態上，同一棵樹跨多個取樣世界累積，
+   避免 PIMC 那種「假裝自己看得到對手手牌」的策略融合缺陷。 */
+function moveKey(m){ return m ? (m.type + ':' + m.cards.join('.')) : 'P'; }
+function newNode(actor){
+  return { actor:actor, move:null, visits:0, avail:0,
+           rewards:[0,0,0,0], children:{} };
+}
+function iterate(world, root, profile, rootLegal){
+  var undos = [], path = [], node = root, i, k, ch, depth = 0;
+  while (!world.isTerminal()){
+    // root 的動作集合只取決於「我自己的手牌 + 檯面」，在所有取樣世界裡都一樣，
+    // 所以算一次就好 —— 它同時是整條路徑上最貴的一次 genMoves。
+    var legal = (depth === 0 && rootLegal) ? rootLegal : world.legalMoves();
+    var keys = [], mv = [];
+    for (i=0;i<legal.length;i++){ keys.push(moveKey(legal[i])); mv.push(legal[i]); }
+    if (world.table){ keys.push('P'); mv.push(null); }
+    if (!keys.length) break;
+
+    // availability：這個走步在多少個取樣世界裡「曾經合法」。
+    // 只用 visits 算 UCB 會系統性高估稀有走步（例如只在少數世界裡成立的炸彈）。
+    var unvisited = [];
+    for (i=0;i<keys.length;i++){
+      k = keys[i]; ch = node.children[k];
+      if (!ch){ ch = newNode(-1); ch.move = mv[i]; node.children[k] = ch; }
+      ch.avail++;
+      if (!ch.visits) unvisited.push(i);
+    }
+
+    var pickIdx, expanding = false;
+    if (unvisited.length){
+      pickIdx = unvisited[(Math.random()*unvisited.length)|0];
+      expanding = true;
+    } else {
+      var bestU = -Infinity;
+      for (i=0;i<keys.length;i++){
+        ch = node.children[keys[i]];
+        var q = ch.rewards[node.actor] / ch.visits;
+        var u = q + profile.c * Math.sqrt(Math.log(ch.avail) / ch.visits);
+        if (u > bestU){ bestU = u; pickIdx = i; }
+      }
+    }
+    var child = node.children[keys[pickIdx]];
+    undos.push(world.play(mv[pickIdx]));
+    if (!world.isTerminal()) child.actor = world.turn;
+    path.push(child); node = child; depth++;
+    if (expanding) break;
+  }
+
+  var rv = world.isTerminal() ? rewardVec(world.remaining())
+                              : playout(world, profile.maxPlies);
+  for (i=0;i<path.length;i++){
+    path[i].visits++;
+    for (k=0;k<4;k++) path[i].rewards[k] += rv[k];
+  }
+  root.visits++;
+  while (undos.length) world.rollback(undos.pop());
+}
+
+// 回傳 {cards:[...]|null, iters, pool} —— cards 為 null 代表 PASS
+function ismctsDecide(obs, profile){
+  var probe = genMoves(obs.myHand, obs.table);
+  // 首局第一手必須包含梅花3：直接收窄 root 的動作集合，
+  // 讓 AI 在受限集合上做真正的決策，而不是事後被 UI 覆蓋掉選擇。
+  if (obs.mustInclude !== undefined && obs.mustInclude !== null)
+    probe = probe.filter(function(m){ return m.cards.indexOf(obs.mustInclude) >= 0; });
+  if (!probe.length) return { cards:null, iters:0, pool:0, forced:true };
+  if (probe.length === 1 && !obs.table) return { cards:probe[0].cards, iters:0, pool:0, forced:true };
+
+  var pool = buildWorldPool(obs, profile);
+  var root = newNode(obs.seat);
+  var deadline = Date.now() + profile.timeBudgetMs, iters = 0;
+  while (iters < profile.iterationCap){
+    if ((iters & 63) === 0 && Date.now() >= deadline) break;
+    iterate(pool[(Math.random()*pool.length)|0], root, profile, probe);
+    iters++;
+  }
+  var bestKey = null, bestVisits = -1;
+  for (var k in root.children){
+    var ch = root.children[k];
+    if (ch.visits > bestVisits){ bestVisits = ch.visits; bestKey = k; }
+  }
+  if (bestKey === null) return { cards:probe[0].cards, iters:iters, pool:pool.length };
+  var mv = root.children[bestKey].move;
+  return { cards: mv ? mv.cards : null, iters:iters, pool:pool.length,
+           q: bestVisits ? root.children[bestKey].rewards[obs.seat]/bestVisits : 0 };
+}
+
+/* ---------- 強度分檔：三家共用同一個引擎，沒有第二套弱 AI 程式碼 ---------- */
+var PROFILES = {
+  /* 三檔共用同一個 ISMCTS 引擎，沒有第二套弱 AI 程式碼。
+     差別只在搜尋預算與探索係數：
+
+       弱    150 迭代    世界池  4    c=1.8
+       中    800 迭代    世界池 10    c=1.2
+       強   時間決定     世界池 48    c=0.7   （1000ms 約 3500-6000 迭代）
+
+     上一版的中檔是 2500 迭代，而強檔在 1000ms 內也只跑到 3400 左右，
+     兩檔只差 38%，玩家根本感覺不到差別（實測「強 vs 三個中」只拿 30.0%，
+     距基準線 25% 不到一個標準誤）。現在的比例約 1 : 5 : 25，階梯才看得出來。
+
+     useBeliefWeighting 三檔都關：同一批貪婪對手、200 局 @150ms 的成對比較，
+     關讀牌 49.0% / 均分 +10.3，開讀牌 40.5% / 均分 +9.6（各 ±3.1）；
+     頭對頭（四家都是強 AI）開讀牌只拿 21.5%、均分 -3.7。
+     程式碼保留在旗標後面：它需要一個校準得更好的 likelihood 模型才值得開。
+
+     c（探索係數）越大越愛亂試沒把握的走步，所以弱檔調高是讓它「想得淺又分心」，
+     而不是讓它亂出牌 —— 它下的棋仍然看得懂。 */
+  strong: { timeBudgetMs:1000, iterationCap:200000, useBeliefWeighting:false,
+            poolSize:48, c:0.7, maxPlies:90 },
+  medium: { timeBudgetMs:1000, iterationCap:800,    useBeliefWeighting:false,
+            poolSize:10, c:1.2, maxPlies:90 },
+  weak:   { timeBudgetMs:1000, iterationCap:150,    useBeliefWeighting:false,
+            poolSize:4,  c:1.8, maxPlies:90 }
+};
+
+/* ---------- 發牌 ---------- */
+function dealAll(){
+  var deck = [], i, j, t;
+  for (i=0;i<52;i++) deck.push(i);
+  for (i=51;i>0;i--){ j=(Math.random()*(i+1))|0; t=deck[i]; deck[i]=deck[j]; deck[j]=t; }
+  var hands = [];
+  for (i=0;i<4;i++) hands.push(deck.slice(i*13,(i+1)*13).sort(function(a,b){return a-b;}));
+  return hands;
+}
+// 首局持梅花3（ordinal 0）者先出，且第一手必須含梅花3
+function finderOfClubThree(hands){
+  for (var s=0;s<4;s++) if (hands[s].indexOf(0) >= 0) return s;
+  return 0;
+}
+
+/* ===================================================================
+   等價剪枝說明（刻意的，不是 bug）：
+   genMoves 不枚舉所有花色排列，只留下決策上有差別的代表：
+     · 對子 —— 每個點數只留「最小花色組」與「同點數最大組」兩種。
+       前者用於領牌時保留高花色，後者是壓過對手所必需；中間的排列
+       只會換走一張等價的牌，卻讓分支數乘上好幾倍。
+     · 順子 —— 每個順型留最小花色版、第一張換最大花色版，
+       外加一個避開「剛好湊成同花順」的變體。
+     · 鐵支 —— 墊牌固定取手上最小的一張（墊牌不影響大小）。
+     · 葫蘆 —— 三條點數決定大小，所以每個三條只配最便宜的對子。
+   炸彈（鐵支、同花順）無論檯面是什麼都會被產生，因為它們能壓任何檯面。
+   =================================================================== */
+</script>
+
+<!-- ===================================================================
+     介面層 + Worker 橋接。
+     HumanPlayer 就是下面這幾個事件處理器：把 Player 介面接到滑鼠點選，
+     它不參與任何規則判斷，規則一律回頭問上面那份引擎。
+     =================================================================== -->
+<script>
+/* ---------- 座位與強度分檔 ----------
+   你坐 0（下），出牌順序 0 → 1(右) → 2(對面) → 3(左)。
+   一強兩中：對面那家是強 AI，左右兩家是中 AI。 */
+var SEATS = [
+  { el:null,        name:'你',     tier:'' },
+  { el:'seatE',     name:'AI 右',   tier:'' },
+  { el:'seatN',     name:'AI 對面', tier:'' },
+  { el:'seatW',     name:'AI 左',   tier:'' }
+];
+/* AI 難度：三個 AI 一律用選到的那一檔。
+   原本是固定的一強兩中，改成可選之後就由玩家決定，不再混搭 ——
+   難度選擇本來就是為了讓遊戲打得動，混搭反而讓「選了弱卻還是打不過」。 */
+var LEVEL_NAME = { weak:'弱', medium:'中', strong:'強' };
+var aiLevel = 'medium';
+function applyLevel(v){
+  if (!PROFILES[v]) return;
+  aiLevel = v;
+  for (var s=1;s<4;s++) SEATS[s].tier = LEVEL_NAME[v];
+}
+applyLevel(aiLevel);
+
+/* 畫面節奏（毫秒）。抽出來是為了讓無頭測試可以把它全部設成 0，
+   不然一局 40 多手、每手都要等動畫，測試會慢到沒人想跑。 */
+var PACE = { aiThink: 900, afterPlay: 420, afterPass: 260 };
+
+var G = null;            // 這一局的全部狀態
+var sel = {};            // 玩家目前選取的牌
+var sortBySuit = false;
+var hintIdx = 0;
+var cumulative = [0,0,0,0];
+
+var $ = function(id){ return document.getElementById(id); };
+var sleep = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+
+/* ---------- Worker：AI 搜尋不能卡住畫面 ----------
+   把引擎的原始碼直接餵給 Worker，所以 AI 和 UI 跑的是同一份規則。
+   用 file:// 直接打開時，有些瀏覽器不允許建立 Worker；
+   那就退回主執行緒計算，畫面會在思考那一秒短暫凍結，但遊戲照樣能玩。 */
+var worker = null, workerOk = false, reqId = 0;
+try {
+  var glue = 'onmessage = function(e){' +
+             ' var d = e.data, t0 = Date.now();' +
+             ' var r = ismctsDecide(d.obs, d.profile);' +
+             ' postMessage({ id:d.id, cards:r.cards, iters:r.iters, pool:r.pool, ms:Date.now()-t0 });' +
+             '};';
+  var blob = new Blob([$('engine').textContent + '\n' + glue], { type:'text/javascript' });
+  worker = new Worker(URL.createObjectURL(blob));
+  worker.onerror = function(){ workerOk = false; };
+  workerOk = true;
+} catch (err) { workerOk = false; }
+
+function decideOnMainThread(obs, profile){
+  var t0 = Date.now(), r = ismctsDecide(obs, profile);
+  return { cards:r.cards, iters:r.iters, pool:r.pool, ms:Date.now()-t0 };
+}
+function askAI(obs, profile){
+  return new Promise(function(resolve){
+    if (worker && workerOk){
+      var id = ++reqId, settled = false;
+      var onMsg = function(e){
+        if (!e.data || e.data.id !== id) return;
+        settled = true; worker.removeEventListener('message', onMsg); resolve(e.data);
+      };
+      worker.addEventListener('message', onMsg);
+      try { worker.postMessage({ id:id, obs:obs, profile:profile }); }
+      catch (err){ workerOk = false; worker.removeEventListener('message', onMsg);
+                   resolve(decideOnMainThread(obs, profile)); return; }
+      setTimeout(function(){                      // Worker 沒回應就自己算
+        if (settled) return;
+        workerOk = false; worker.removeEventListener('message', onMsg);
+        resolve(decideOnMainThread(obs, profile));
+      }, profile.timeBudgetMs + 5000);
+    } else {
+      // 先讓「思考中」畫出來，再開始算
+      setTimeout(function(){ resolve(decideOnMainThread(obs, profile)); }, 40);
+    }
+  });
+}
+
+/* ---------- 一局的開始 ---------- */
+function newRound(){
+  var hands = dealAll();
+  var lead = finderOfClubThree(hands);
+  G = {
+    st: new GameState(hands, lead, null, null, 0),
+    played: [], passHistory: [],
+    firstPlay: true,                 // 這一手必須包含梅花3
+    thinking: -1, over: false, lastRes: null
+  };
+  sel = {}; hintIdx = 0;
+  $('over').classList.remove('show');
+  $('log').innerHTML = '';
+  say('sys', '新的一局。持 ' + cardName(0) + ' 的是 <b>' + SEATS[lead].name + '</b>，由他開牌。');
+  if (!workerOk) say('sys', '（這個瀏覽器不允許從本機檔案建立 Worker，AI 改在主執行緒計算，思考時畫面會短暫停住。）');
+  render();
+  step();
+}
+
+/* ---------- 誰的回合 ---------- */
+function legalFor(seat){
+  var ms = genMoves(G.st.hands[seat], G.st.table);
+  if (G.firstPlay) ms = ms.filter(function(m){ return m.cards.indexOf(0) >= 0; });
+  return ms;
+}
+function makeObs(seat){
+  return {
+    seat: seat,
+    myHand: G.st.hands[seat].slice(),
+    handSizes: G.st.remaining(),
+    played: G.played.slice(),
+    passHistory: G.passHistory.slice(),
+    table: G.st.table,
+    tableOwner: G.st.tableOwner,
+    turn: seat,
+    consecutivePasses: G.st.consecutivePasses,
+    mustInclude: G.firstPlay ? 0 : null
+  };
+}
+
+/* AI 的回合用一個「同時只能有一條」的迴圈推進。
+   原本是遞迴 + setTimeout：玩家若在 AI 兩手之間的空檔按下出牌，
+   會同時存在兩條推進鏈，兩邊各自算好的走步互相覆蓋，
+   讓已經出掉的牌被重複計入。這個旗標就是在防這件事。 */
+var aiLoopRunning = false;
+async function runAI(){
+  if (aiLoopRunning) return;              // 已經有一條在跑，這次呼叫直接作廢
+  aiLoopRunning = true;
+  try {
+    while (!G.over && G.st.turn !== 0){
+      var seat = G.st.turn, prof = PROFILES[aiLevel];
+      var legal = legalFor(seat);
+      G.thinking = seat; render();
+
+      var res;
+      if (!legal.length){ await sleep(500); res = { cards:null, iters:0, ms:0 }; }
+      else {
+        var pair = await Promise.all([ askAI(makeObs(seat), prof),
+                                       sleep(workerOk ? PACE.aiThink : 0) ]);
+        res = pair[0];
+      }
+      G.thinking = -1;
+
+      var mv = res.cards ? classify(res.cards) : null;
+      // 安全網：AI 的選擇一定要在合法集合裡（也擋掉首手沒含梅花3 的情況）
+      if (mv && !legal.some(function(m){ return moveKey(m) === moveKey(mv); })) mv = null;
+      if (!mv && legal.length && (G.firstPlay || !G.st.table)) mv = legal[0];   // 領牌不能 PASS
+
+      commit(seat, mv, res);
+      if (G.over) break;
+      await sleep(mv ? PACE.afterPlay : PACE.afterPass);
+      // 迴圈條件在睡完之後才重新判斷：玩家若在這段空檔出了牌，
+      // 這條鏈會直接接著跑下一家，不需要（也不會）有第二條鏈。
+    }
+  } finally {
+    G.thinking = -1;
+    aiLoopRunning = false;
+  }
+  render();
+}
+var step = runAI;
+
+function commit(seat, mv, res){
+  // 這條推進鏈如果已經過期（輪次被別處推進了），就什麼都不要做。
+  // GameState.play() 永遠操作 this.turn 的手牌，seat 與 turn 不一致時
+  // 會動到別人的牌 —— 寧可整手作廢。
+  if (seat !== G.st.turn) return;
+  if (mv){
+    // 最後一道防線：絕不送出手上已經沒有的牌
+    for (var j=0;j<mv.cards.length;j++) if (G.st.hands[seat].indexOf(mv.cards[j]) < 0){
+      say('sys', '內部錯誤：' + SEATS[seat].name + ' 想出手上沒有的牌，已擋下。');
+      mv = null; break;
+    }
+  }
+  if (mv){
+    for (var i=0;i<mv.cards.length;i++) G.played.push(mv.cards[i]);
+    var extra = res && res.iters ? '<span style="opacity:.45"> · 搜尋 ' +
+                res.iters.toLocaleString() + ' 次</span>' : '';
+    say(seat===0?'me':'', '<b>' + SEATS[seat].name + '</b> 出 ' +
+        CT_NAME[mv.type] + ' ' + cardsName(mv.cards) + extra);
+  } else {
+    G.passHistory.push({ seat:seat, table:G.st.table });
+    say(seat===0?'me':'', '<b>' + SEATS[seat].name + '</b> PASS');
+  }
+  var hadTable = !!G.st.table;
+  G.st.play(mv);
+  G.firstPlay = false;
+  if (!mv && hadTable && !G.st.table)
+    say('sys', '三家 PASS，檯面收給 <b>' + SEATS[G.st.turn].name + '</b> 自由領牌。');
+  if (G.st.isTerminal()) endRound();
+  else render();
+}
+
+function endRound(){
+  G.over = true;
+  var rem = G.st.remaining(), pay = payoffs(rem), pen = settle(rem);
+  for (var i=0;i<4;i++) cumulative[i] += pay[i];
+  var w = G.st.winner;
+  say('sys', '<b>' + SEATS[w].name + '</b> 出完牌，這一局結束。');
+
+  $('overTitle').textContent = w===0 ? '你贏了' : SEATS[w].name + ' 贏了';
+  $('overSub').textContent = '剩牌張數計分：8 張以上雙倍、10 張以上三倍、13 張四倍';
+  var rows = '';
+  for (i=0;i<4;i++){
+    var mult = rem[i]===13 ? '×4' : rem[i]>=10 ? '×3' : rem[i]>=8 ? '×2' : '';
+    rows += '<tr' + (i===0?' style="color:var(--gold)"':'') + '><td>' + SEATS[i].name +
+            (SEATS[i].tier?'（'+SEATS[i].tier+'）':'') + '</td>' +
+            '<td style="text-align:center;opacity:.7">剩 ' + rem[i] + ' 張 ' + mult + '</td>' +
+            '<td>' + (pay[i]>0?'+':'') + pay[i] + '</td></tr>';
+  }
+  $('overScores').innerHTML = rows;
+  $('over').classList.add('show');
+  render();
+}
+
+/* ---------- 你的操作 ---------- */
+function selectedCards(){
+  var out = [];
+  for (var k in sel) if (sel[k]) out.push(Number(k));
+  return out.sort(function(a,b){ return a-b; });
+}
+function judge(){
+  var cs = selectedCards();
+  if (!cs.length) return { text:'', cls:'' };
+  var m = classify(cs);
+  if (!m){
+    if (cs.length === 3)
+      return { text:'本遊戲不可出三張（三條、三連張都不行）', cls:'bad' };
+    if (cs.length === 4)
+      return { text:'不可出四張 —— 鐵支是五張：四同點＋一張墊牌', cls:'bad' };
+    return { text:'這 ' + cs.length + ' 張不是合法牌型', cls:'bad' };
+  }
+  if (G.firstPlay && cs.indexOf(0) < 0)
+    return { text:'首局第一手必須包含 ' + cardName(0), cls:'bad' };
+  if (!beats(m, G.st.table)){
+    if (G.st.table && !m.isBomb && m.type !== G.st.table.type && CT_SIZE[m.type]===5
+        && CT_SIZE[G.st.table.type]===5)
+      return { text:CT_NAME[m.type] + '壓不過' + CT_NAME[G.st.table.type] + '（五張同型才比）', cls:'bad' };
+    return { text:CT_NAME[m.type] + ' ' + cardsName(cs) + ' 壓不過檯面', cls:'bad' };
+  }
+  return { text:CT_NAME[m.type] + (m.isBomb ? '（炸彈）' : '') + ' — 可以出', cls:'ok' };
+}
+function onPlay(){
+  if (G.over || G.st.turn !== 0 || G.thinking >= 0) return;
+  var cs = selectedCards(), v = judge();
+  if (!cs.length || v.cls !== 'ok'){ flash(v.text || '先選要出的牌'); return; }
+  var mv = classify(cs);
+  sel = {}; hintIdx = 0;
+  commit(0, mv, null);
+  if (!G.over) { render(); setTimeout(step, PACE.afterPlay); }
+}
+function onPass(){
+  if (G.over || G.st.turn !== 0 || G.thinking >= 0) return;
+  if (!G.st.table){ flash('輪到你自由領牌，不能 PASS'); return; }
+  if (G.firstPlay){ flash('首局第一手必須出牌'); return; }
+  sel = {}; hintIdx = 0;
+  commit(0, null, null);
+  if (!G.over) { render(); setTimeout(step, PACE.afterPass); }
+}
+function onHint(){
+  if (G.over || G.st.turn !== 0 || G.thinking >= 0) return;
+  var ms = legalFor(0);
+  if (!ms.length){ flash('你沒有壓得過的牌，只能 PASS'); return; }
+  ms.sort(function(a,b){ return CT_SIZE[b.type]-CT_SIZE[a.type] || a.key-b.key; });
+  var m = ms[hintIdx % ms.length];
+  hintIdx++;
+  sel = {};
+  for (var i=0;i<m.cards.length;i++) sel[m.cards[i]] = 1;
+  render();
+  flash('提示 ' + ((hintIdx-1) % ms.length + 1) + '/' + ms.length + '：' +
+        CT_NAME[m.type] + (m.isBomb?'（炸彈）':'') + ' — 再按可換下一種');
+}
+function flash(msg){
+  var v = $('verdict'); v.textContent = msg; v.className = 'bad';
+  clearTimeout(flash.t); flash.t = setTimeout(render, 2600);
+}
+
+/* ---------- 畫面 ---------- */
+function cardEl(c, small){
+  var d = document.createElement('div');
+  d.className = 'card' + (small?' sm':'') + (suitOf(c)===1||suitOf(c)===2 ? ' red':'');
+  d.innerHTML = '<span class="r">' + RANKS[rankOf(c)] + '</span>' +
+                '<span class="s">' + SUITS[suitOf(c)] + '</span>';
+  return d;
+}
+function sortedHand(){
+  var h = G.st.hands[0].slice();
+  if (sortBySuit) h.sort(function(a,b){ return suitOf(a)-suitOf(b) || rankOf(a)-rankOf(b); });
+  return h;
+}
+function render(){
+  // --- AI 三家 ---
+  for (var s=1;s<4;s++){
+    var box = $(SEATS[s].el), n = G.st.hands[s].length;
+    var backs = '';
+    for (var i=0;i<n;i++) backs += '<i></i>';
+    box.innerHTML =
+      '<div class="nameplate' + (G.st.turn===s && !G.over ? ' active':'') + '">' +
+        '<span>' + SEATS[s].name + '</span>' +
+        '<span class="tier">' + SEATS[s].tier + '</span>' +
+        '<span class="count">' + n + '</span></div>' +
+      '<div class="backrow">' + backs + '</div>' +
+      '<div class="thinking' + (G.thinking===s ? ' dots':'') + '">' +
+        (G.thinking===s ? '思考中' : '') + '</div>';
+  }
+  // --- 檯面 ---
+  var tc = $('tableCards'); tc.innerHTML = '';
+  if (G.st.table){
+    for (i=0;i<G.st.table.cards.length;i++) tc.appendChild(cardEl(G.st.table.cards[i]));
+    $('tableInfo').innerHTML = CT_NAME[G.st.table.type] +
+      (G.st.table.isBomb ? '（炸彈）' : '') + ' · ' + SEATS[G.st.tableOwner].name + ' 出的';
+  } else {
+    tc.innerHTML = '<div class="passmark">' +
+      (G.over ? '這一局結束' : SEATS[G.st.turn].name + ' 自由領牌') + '</div>';
+    $('tableInfo').textContent = G.firstPlay ? '首局第一手必須包含 ' + cardName(0) : '';
+  }
+  // --- 你的手牌 ---
+  var hand = $('hand'); hand.innerHTML = '';
+  var hs = sortedHand();
+  for (i=0;i<hs.length;i++){
+    var c = hs[i], d = cardEl(c);
+    if (sel[c]) d.className += ' sel';
+    d.onclick = (function(card){ return function(){
+      if (G.over || G.st.turn !== 0) return;
+      sel[card] = sel[card] ? 0 : 1; render();
+    }; })(c);
+    hand.appendChild(d);
+  }
+  // --- 控制 ---
+  var myTurn = !G.over && G.st.turn === 0 && G.thinking < 0;
+  $('btnPlay').disabled = !myTurn;
+  $('btnPass').disabled = !myTurn || !G.st.table || G.firstPlay;
+  $('btnHint').disabled = !myTurn;
+  var v = judge();
+  if (!myTurn){
+    $('verdict').textContent = G.over ? '' : '等 ' + SEATS[G.st.turn].name + ' 出牌…';
+    $('verdict').className = '';
+  } else if (v.text){
+    $('verdict').textContent = v.text; $('verdict').className = v.cls;
+  } else {
+    var canPlay = legalFor(0).length;
+    $('verdict').textContent = canPlay ? '輪到你了，點牌選取' : '你沒有壓得過的牌，只能 PASS';
+    $('verdict').className = canPlay ? '' : 'bad';
+  }
+  // --- 分數 ---
+  var rows = '';
+  for (s=0;s<4;s++)
+    rows += '<tr' + (s===0?' class="you"':'') + '><td>' + SEATS[s].name +
+            (SEATS[s].tier?'（'+SEATS[s].tier+'）':'') + '</td><td>' +
+            (cumulative[s]>0?'+':'') + cumulative[s] + '</td></tr>';
+  $('scores').innerHTML = '<table>' + rows + '</table>';
+}
+function say(cls, html){
+  var d = document.createElement('div');
+  if (cls) d.className = cls;
+  d.innerHTML = html;
+  $('log').appendChild(d);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+/* ---------- 綁定 ---------- */
+$('btnPlay').onclick = onPlay;
+$('btnPass').onclick = onPass;
+$('btnHint').onclick = onHint;
+$('btnAgain').onclick = newRound;
+$('level').value = aiLevel;
+$('level').onchange = function(){
+  applyLevel($('level').value);
+  say('sys', 'AI 難度改為 <b>' + LEVEL_NAME[aiLevel] + '</b>，從下一手開始生效。');
+  render();
+};
+$('btnSort').onclick = function(){
+  sortBySuit = !sortBySuit;
+  $('btnSort').textContent = sortBySuit ? '依點數排' : '依花色排';
+  render();
+};
+document.addEventListener('keydown', function(e){
+  if (e.key === 'Enter') onPlay();
+  else if (e.key === ' '){ e.preventDefault(); onPass(); }
+  else if (e.key === 'h' || e.key === 'H') onHint();
+});
+
+newRound();
+</script>
+</body>
+</html>
